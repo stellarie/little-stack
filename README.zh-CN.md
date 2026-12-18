@@ -4,7 +4,7 @@
 
 **面向 CPU 与 Vulkan 的轻量级三值计算内核、小语言模型引擎及下游应用~**
 
-[English](README.md) · 简体中文 · [繁體中文](README.zh-TW.md)
+[English](README.md) · 简体中文 · [繁體中文](README.zh-TW.md) · [日本語](README.ja.md)
 
 `stellarie/little-stack` (≧∀≦)
 
