@@ -16,7 +16,7 @@
 
 它将两大部分汇集在同一生态下：
 
-- **核心引擎与原生内核（`little-infer`、`little-gemm`、`little-vk`）。** 基于 PyTorch 的预训练、SFT 与本地 HTTP 服务，底层由 x86-64 AVX2 与 Vulkan 1.3 内核驱动。
+- **核心引擎与原生内核（`little-infer`、`little-gemm`、`little-vk`）。** 零依赖 Rust 引擎与原生 C11/AVX2、Vulkan 1.3/SPIR-V 内核，通过 C FFI 直接链接（零 Python/PyTorch）。
 - **下游应用（`little-ocr`、`mimi-chess`）。** 体积不足 1 MB 的泛中日韩单字识别引擎，以及带浏览器界面的循环 Transformer 国际象棋服务器。
 
 在下表中挑选所需仓库并直接克隆，随后按照各自仓库的 README 完成构建或运行 ♡
@@ -27,19 +27,19 @@
 
 | 仓库 | 关系 | 技术栈 / 后端 | 职责 |
 | :--- | :--- | :--- | :--- |
-| [little-infer](https://github.com/stellarie/little-infer) | 核心仓库 | Python 3.12、PyTorch、`uv` | 训练并托管小型解码器模型（`F`、`T`、`M`、`MINI`），提供兼容 OpenAI 的本地 API（`127.0.0.1:8092/v1`）。 |
-| [little-gemm](https://github.com/stellarie/little-gemm) | `little-infer` 子模块（`gemm/`） | C、CMake、x86-64 AVX2 / FMA / F16C | CPU 矩阵内核（`f32`、`q8`、`t2`、分组 MoE），通过 `ctypes` 供 Python 调用。 |
-| [little-vk](https://github.com/stellarie/little-vk) | `little-infer` 子模块（`vulkan/`） | C、CMake、Vulkan 1.3、SPIR-V | GPU 计算推理内核与设备端常驻训练步（`vkstep`）。 |
+| [little-infer](https://github.com/stellarie/little-infer) | 核心仓库 | Rust（`cargo build --release`）、C FFI | 零依赖 Rust 引擎（`LINF` 二进制格式，兼容 OpenAI 的本地 HTTP 服务器 `127.0.0.1:8092/v1`），通过 C FFI 直接链接 `little-gemm` 与 `little-vk`（零 Python/PyTorch）。 |
+| [little-gemm](https://github.com/stellarie/little-gemm) | `little-infer` 子模块（`gemm/`） | C11、CMake、x86-64 AVX2 / FMA / F16C | 原生 CPU 矩阵内核（`f32`、`q8`、`t2`、分组 MoE），提供共享/静态 C ABI（`LITTLE_GEMM_STATIC`）与原生 C 测试/基准测试（零 Python）。 |
+| [little-vk](https://github.com/stellarie/little-vk) | `little-infer` 子模块（`vulkan/`） | C、CMake、Vulkan 1.3、356 个 SPIR-V 着色器、Rust（`little-vk`） | 原生 Vulkan 1.3 C 宿主、356 个 SPIR-V 计算着色器与零依赖 Rust crate（含 `lion_slim`、`t2_qat_quant`、`LoopCheckpoint` 与 `vk <-> gemm` `t2` 重排器；零 Python）。 |
 | [little-ocr](https://github.com/stellarie/little-ocr) | 独立同级仓库 | Python `>= 3.11`、NumPy、可选 `little_gemm` | 泛中日韩、假名与古籍单字识别器（`925.8 KB` 磁盘占用，`0.99 MB` 内存，推理无需 PyTorch）。 |
 | [mimi-chess](https://github.com/stellarie/mimi-chess) | `little-infer` 子模块（`mimi-chess/`） | Python `>= 3.12`、CPU 版 PyTorch、FastAPI | 循环 Transformer（含 `7` 个 LoRA 专家，共 `8.14M` 参数）、位棋盘 SWAR NNUE（约 2890 Elo）及网页界面。 |
 
 ## 各层如何衔接
 
-整个生态分为三层，通过 `ctypes` FFI 与紧凑的本地文件协同工作：
+整个生态分为三层，通过直接 C FFI 与紧凑的本地文件协同工作：
 
-1. **原生内核。** `little-gemm` 加速 CPU 端的 `f32`、`q8`、`t2` 与分组 MoE 运算；`little-vk` 负责 Vulkan 1.3 推理与 `vkstep` 训练。
-2. **核心引擎。** `little-infer` 负责数据准备、BPE 分词、预训练、SFT 与本地服务，并通过 `ctypes` 调用两个原生子模块。
-3. **下游应用。** `little-ocr` 可选复用 `little_t2_gemm` 与 `little_q8_gemv`（缺失时自动回退至 NumPy）；`mimi-chess` 托管由 `little-infer` 训练的循环 Transformer。
+1. **原生内核。** `little-gemm` 通过共享/静态 C ABI（`LITTLE_GEMM_STATIC`）加速 CPU 端的 `f32`、`q8`、`t2` 与分组 MoE 运算，并附带原生 C 测试与基准测试；`little-vk` 提供原生 Vulkan 1.3 C 宿主、356 个 SPIR-V 计算着色器与零依赖 Rust crate（含 `lion_slim`、`t2_qat_quant`、`LoopCheckpoint` 与 `vk <-> gemm` `t2` 重排器）。
+2. **核心引擎。** `little-infer` 是零依赖 Rust 引擎（`cargo build --release`），负责 `LINF` 二进制检查点、分词、训练与兼容 OpenAI 的本地 HTTP 服务（`127.0.0.1:8092/v1`），通过 C FFI 直接链接两个原生子模块，无需 Python 或 PyTorch。
+3. **下游应用。** `little-ocr` 可选复用 `little_t2_gemm` 与 `little_q8_gemv`（缺失时自动回退至 NumPy）；`mimi-chess` 托管循环 Transformer 国际象棋引擎与网页界面。
 
 ### 关键产物格式
 
@@ -48,7 +48,7 @@
 | `.locr` | `little-ocr` | `little-ocr` | `v2 Nano` 三值视觉主干（3,200 类实测为 `235.5 KB`）。 |
 | `.q8pack` | `little-ocr` | `little-ocr` | 解耦的 `q8` 余弦原型表（`136 B/prototype`，3,200 类实测为 `690.3 KB`）。 |
 | `tokenizer.json` / `*.bin` | `little-infer` | `little-infer` | 8,192 词表字节级 BPE 分词器，以及扁平 `uint16` 或对话 token 分片。 |
-| `model.pt` | `little-infer` | `little-infer`、`mimi-chess` | 预训练或 SFT 阶段保存的 PyTorch 模型检查点。 |
+| `*.linf`（`LINF`） | `little-infer` | `little-infer` | 面向零 Python Rust 推理与训练的原生 `LINF` 二进制模型与检查点格式。 |
 | `mimi_nnue.bin` | `mimi-chess` | `mimi-chess` | `MKB1` 16 王桶（`H=128`）位棋盘 SWAR NNUE 权重，用于 `depth >= 6`。 |
 
 ## 快速克隆 (｀ω´)ゞ
