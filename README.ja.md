@@ -17,7 +17,7 @@
 次の 2 つのレイヤーをひとつにまとめています。
 
 - **コアエンジンとネイティブカーネル（`little-infer`、`little-gemm`、`little-vk`）。** C FFI 経由でネイティブ C11/AVX2 および Vulkan 1.3/SPIR-V カーネルを直接リンクする、依存関係ゼロの Rust エンジン（Python・PyTorch 不要）。
-- **下流アプリケーション（`little-ocr`、`mimi-chess`）。** 1 MB 未満の汎 CJK 文字認識エンジンと、ブラウザ UI 付きの Looped Transformer チェスサーバーを含みます。
+- **下流アプリケーション（`little-ocr`、`mimi-chess`）。** Python 不要のネイティブ Rust 製 汎 CJK 文字認識・学習エンジンと、ブラウザ UI 付きの Looped Transformer チェスサーバーを含みます。
 
 以下のリポジトリから目的のものを選んで直接クローンし、各 README に沿ってビルドまたは実行してください ♡
 
@@ -30,7 +30,7 @@
 | [little-infer](https://github.com/stellarie/little-infer) | コアリポジトリ | Rust（`cargo build --release`）, C FFI | `little-gemm` と `little-vk` を C FFI で直接リンクする依存関係ゼロの Rust エンジン（`LINF` バイナリ形式、OpenAI 互換 HTTP サーバー `127.0.0.1:8092/v1`、Python・PyTorch 不要）。 |
 | [little-gemm](https://github.com/stellarie/little-gemm) | `little-infer` のサブモジュール（`gemm/`） | C11, CMake, x86-64 AVX2 / FMA / F16C | 共有・静的 C ABI（`LITTLE_GEMM_STATIC`）とネイティブ C テスト・ベンチマークを備えたネイティブ CPU 行列カーネル（`f32`、`q8`、`t2`、グループ化 MoE、Python 不要）。 |
 | [little-vk](https://github.com/stellarie/little-vk) | `little-infer` のサブモジュール（`vulkan/`） | C, CMake, Vulkan 1.3, 356 SPIR-V シェーダー, Rust（`little-vk`） | ネイティブ Vulkan 1.3 C ホスト、356 本の SPIR-V コンピュートシェーダー、および依存関係ゼロの Rust クレート（`lion_slim`、`t2_qat_quant`、`LoopCheckpoint`、`vk <-> gemm` `t2` リパッカー、Python 不要）。 |
-| [little-ocr](https://github.com/stellarie/little-ocr) | 独立した姉妹リポジトリ | Python `>= 3.11`, NumPy, オプションの `little_gemm` | 単一文字の汎 CJK・仮名・歴史的文字認識エンジン（ディスク `925.8 KB`、RAM `0.99 MB`、推論時 PyTorch 不要）。 |
+| [little-ocr](https://github.com/stellarie/little-ocr) | 独立した姉妹リポジトリ | Rust（`native/Cargo.toml`、6 クレート）, オプションの `little_gemm` C FFI | 100% ネイティブかつ Python 不要の Rust 製 汎 CJK・仮名・歴史的文字認識・学習エンジン（10,084 クラス `nano_wide` `q8` でディスク `3.93 MB` / 推論 RAM `3.62 MB`、学習ピーク RAM `74.53 MB`）。 |
 | [mimi-chess](https://github.com/stellarie/mimi-chess) | `little-infer` のサブモジュール（`mimi-chess/`） | Python `>= 3.12`, CPU PyTorch, FastAPI | Looped Transformer（`8.14M` パラメーター、`7` LoRA エキスパート）、ビットボード SWAR NNUE（約 2890 Elo）、および Web UI。 |
 
 ## スタックの連携構造
@@ -39,14 +39,14 @@
 
 1. **ネイティブカーネル。** `little-gemm` は共有・静的 C ABI（`LITTLE_GEMM_STATIC`）とネイティブ C テスト・ベンチマークを備え、CPU 上の `f32`、`q8`、`t2`、およびグループ化 MoE 演算を高速化します。`little-vk` はネイティブ Vulkan 1.3 C ホスト、356 本の SPIR-V コンピュートシェーダー、および依存関係ゼロの Rust クレート（`lion_slim`、`t2_qat_quant`、`LoopCheckpoint`、`vk <-> gemm` `t2` リパッカー）を提供します。
 2. **コアエンジン。** `little-infer` は依存関係ゼロの Rust エンジン（`cargo build --release`）で、`LINF` バイナリチェックポイント、トークン化、学習、およびローカルの OpenAI 互換 HTTP 配信（`127.0.0.1:8092/v1`）を担い、Python・PyTorch なしで両ネイティブサブモジュールを C FFI で直接リンクします。
-3. **下流アプリケーション。** `little-ocr` はオプションで `little_t2_gemm` と `little_q8_gemv` を再利用し（自動で NumPy にフォールバック）、`mimi-chess` は Looped Transformer チェスエンジンと Web UI を配信します。
+3. **下流アプリケーション。** `little-ocr` はオプションで実行時検証付きの動的 C FFI 経由で `little_gemm` を読み込み（自動で純粋 Rust にフォールバック）、`mimi-chess` は Looped Transformer チェスエンジンと Web UI を配信します。
 
 ### 主なアーティファクト形式
 
 | アーティファクト | 生成元 | 利用元 | 内容 |
 | :--- | :--- | :--- | :--- |
-| `.locr` | `little-ocr` | `little-ocr` | `v2 Nano` 3 値ビジョンバックボーン（3,200 クラス実行時 `235.5 KB`）。 |
-| `.q8pack` | `little-ocr` | `little-ocr` | 分離型 `q8` コサインプロトタイプテーブル（プロトタイプあたり `136 B`、3,200 クラス実行時 `690.3 KB`）。 |
+| `.locr` | `little-ocr` | `little-ocr` | `fp32`・`t2`・`q8` 対応のビジョンバックボーン（`nano`: `230 KB` `t2`、`nano_wide`: `668 KB` `t2` / `1.75 MB` `q8`）。 |
+| `.q8pack` | `little-ocr` | `little-ocr` | モジュール別パック（`jp_core`、`jp_extended`、`zh_sc`、`zh_tc`、`pan_cjk_10k`）に分割可能な分離型 `q8` コサインプロトタイプテーブル（プロトタイプあたり `136 B`）。 |
 | `tokenizer.json` / `*.bin` | `little-infer` | `little-infer` | 8,192 トークンのバイトレベル BPE トークナイザーとフラットな `uint16` またはチャット用トークンシャード。 |
 | `*.linf`（`LINF`） | `little-infer` | `little-infer` | Python 不要の Rust 推論・学習向けネイティブ `LINF` バイナリモデルおよびチェックポイント形式。 |
 | `mimi_nnue.bin` | `mimi-chess` | `mimi-chess` | `depth >= 6` 向けの `MKB1` 16 キングバケット（`H=128`）ビットボード SWAR NNUE 重み。 |
@@ -69,7 +69,7 @@ git clone --recursive https://github.com/stellarie/little-infer.git && cd little
 git clone https://github.com/stellarie/little-ocr.git && cd little-ocr
 ```
 
-`little-ocr` の README に従って依存関係をインストールしてください。推論は PyTorch なしで CPU 上で動作します。
+`cd native && cargo build --release -p ocr-cli` でビルドしてください。推論と学習は Python・PyTorch なしで CPU 上でネイティブに動作します。
 
 ### 3. チェスサーバーを単体でクローン
 
