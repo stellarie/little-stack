@@ -29,7 +29,7 @@
 | :--- | :--- | :--- | :--- |
 | [little-infer](https://github.com/stellarie/little-infer) | 核心儲存庫 | Rust（`cargo build --release`）、C FFI | 零相依 Rust 引擎（`LINF` 二進位格式，相容 OpenAI 的本機 HTTP 伺服器 `127.0.0.1:8092/v1`），透過 C FFI 直接連結 `little-gemm` 與 `little-vk`（零 Python/PyTorch）。 |
 | [little-gemm](https://github.com/stellarie/little-gemm) | `little-infer` 子模組（`gemm/`） | C11、CMake、x86-64 AVX2 / FMA / F16C | 原生 CPU 矩陣核心（`f32`、`q8`、`t2`、分組 MoE），提供共享/靜態 C ABI（`LITTLE_GEMM_STATIC`）與原生 C 測試/基準測試（零 Python）。 |
-| [little-vk](https://github.com/stellarie/little-vk) | `little-infer` 子模組（`vulkan/`） | C、CMake、Vulkan 1.3、34 個 GLSL / 369 個 SPIR-V 變體、Rust（`little-vk`） | 原生 Vulkan 1.3 C 宿主、34 個 GLSL 運算著色器 / 369 個 SPIR-V 變體（含附帶 FP16 KV-cache 的 GQA 解碼/預填注意力、批次 argmax 與多列 `t2` GEMV）及零相依 Rust crate（含 `lion_slim`、`t2_qat_quant`、`LoopCheckpoint` 與 `vk <-> gemm` `t2` 重排器；零 Python）。 |
+| [little-vk](https://github.com/stellarie/little-vk) | `little-infer` 子模組（`vulkan/`） | C、CMake、Vulkan 1.3、40 個 GLSL / 383 個 SPIR-V 變體、Rust（`little-vk`） | 原生 Vulkan 1.3 C 宿主、40 個 GLSL 運算著色器 / 383 個 SPIR-V 變體（含附帶 FP16 KV-cache 的 GQA 解碼/預填注意力、批次 argmax 與多列 `t2` GEMV）及零相依 Rust crate（含 `lion_slim`、`t2_qat_quant`、`LoopCheckpoint` 與 `vk <-> gemm` `t2` 重排器；零 Python）。 |
 | [little-ocr](https://github.com/stellarie/little-ocr) | 獨立同層儲存庫 | Rust（`native/Cargo.toml`，6 個 crate）、選用 `little_gemm` C FFI | 100% 原生零 Python Rust 泛中日韓、假名與古籍單字辨識及訓練引擎（10,084 類 `nano_wide` `q8` 佔用 `3.93 MB` 磁碟 / `3.62 MB` 推論記憶體；訓練峰值記憶體 `74.53 MB`）。 |
 | [little-mei](https://github.com/stellarie/little-mei) | 獨立同層儲存庫 | Rust（7 個 crate 工作區）、`little-gemm` + `little-vk` C FFI | 零 Python Rust 工作區（`mei-core`、`mei-gguf`、`mei-blt`、`mei-distill`、`mei-runtime`、`mei-train`、`mei-bonsai`），面向常駐記憶體低於 100 MB 的模組化三值（`t2`/`q8`）專用 `.mei` 卡匣，結合 `little-gemm` CPU 推論、`little-vk` Vulkan 1.3 QAT 訓練與 `Ternary-Bonsai-8B` GPU KV-cache 蒸餾，以及附帶 O(1) L1/L2/L3 記憶的約 100M 位元組潛變數 Transformer（`mei-blt`）。 |
 | [mimi-chess](https://github.com/stellarie/mimi-chess) | `little-infer` 子模組（`mimi-chess/`） | Python `>= 3.12`、CPU 版 PyTorch、FastAPI | 迴圈 Transformer（含 `7` 個 LoRA 專家，共 `8.14M` 參數）、位元棋盤 SWAR NNUE（約 2890 Elo）與網頁介面。 |
@@ -38,7 +38,7 @@
 
 整個生態系分為三層，透過直接 C FFI 與精簡的本機檔案協同運作：
 
-1. **原生核心。** `little-gemm` 透過共享/靜態 C ABI（`LITTLE_GEMM_STATIC`）加速 CPU 端的 `f32`、`q8`、`t2` 與分組 MoE 運算，並附帶原生 C 測試與基準測試；`little-vk` 提供原生 Vulkan 1.3 C 宿主、34 個 GLSL 運算著色器 / 369 個 SPIR-V 變體（含附帶 FP16 KV-cache 的 GQA 解碼/預填注意力、批次 argmax 與多列 `t2` GEMV）及零相依 Rust crate（含 `lion_slim`、`t2_qat_quant`、`LoopCheckpoint` 與 `vk <-> gemm` `t2` 重排器）。
+1. **原生核心。** `little-gemm` 透過共享/靜態 C ABI（`LITTLE_GEMM_STATIC`）加速 CPU 端的 `f32`、`q8`、`t2` 與分組 MoE 運算，並附帶原生 C 測試與基準測試；`little-vk` 提供原生 Vulkan 1.3 C 宿主、40 個 GLSL 運算著色器 / 383 個 SPIR-V 變體（含附帶 FP16 KV-cache 的 GQA 解碼/預填注意力、批次 argmax 與多列 `t2` GEMV）及零相依 Rust crate（含 `lion_slim`、`t2_qat_quant`、`LoopCheckpoint` 與 `vk <-> gemm` `t2` 重排器）。
 2. **核心引擎。** `little-infer` 是零相依 Rust 引擎（`cargo build --release`），負責 `LINF` 二進位檢查點、分詞、訓練與相容 OpenAI 的本機 HTTP 服務（`127.0.0.1:8092/v1`），透過 C FFI 直接連結兩個原生子模組，無需 Python 或 PyTorch。
 3. **下游應用。** `little-ocr` 可選透過執行期驗證的動態 C FFI 載入 `little_gemm`（缺少時自動退回純 Rust）；`little-mei` 結合 `little-gemm` CPU 推論、`little-vk` Vulkan 1.3 QAT 訓練與 `Ternary-Bonsai-8B` GPU KV-cache 蒸餾，以及附帶 O(1) L1/L2/L3 記憶的約 100M `mei-blt` 架構驅動 `.mei` 卡匣；`mimi-chess` 託管迴圈 Transformer 西洋棋引擎與網頁介面。
 
